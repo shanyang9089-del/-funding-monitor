@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Funding Rate Monitor · Perpetual Futures</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #000; min-height: 100vh; }
+
+  .root {
+    background: #000;
+    color: #fff;
+    font-family: 'Space Mono', monospace;
+    padding: 28px 32px 24px;
+    min-height: 100vh;
+    position: relative;
+    overflow: hidden;
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+
+  .scanline {
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(255,255,255,0.012) 3px, rgba(255,255,255,0.012) 4px);
+    pointer-events: none; z-index: 0;
+  }
+
+  .content { position: relative; z-index: 1; }
+
+  .top-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 28px;
+  }
+  .brand-block {}
+  .brand-name { font-size: 11px; letter-spacing: 0.28em; color: rgba(255,255,255,0.5); }
+  .brand-sub { font-size: 8px; letter-spacing: 0.18em; color: rgba(255,255,255,0.2); margin-top: 3px; }
+
+  .top-right { display: flex; align-items: center; gap: 16px; }
+  .live-pill {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 9px; letter-spacing: 0.2em; color: #3ddc84;
+    border: 0.5px solid rgba(61,220,132,0.4); padding: 4px 12px; border-radius: 2px;
+  }
+  .live-dot { width: 5px; height: 5px; border-radius: 50%; background: #3ddc84; animation: blink 1.8s infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+  .utc-clock { font-size: 9px; letter-spacing: 0.12em; color: rgba(255,255,255,0.25); }
+
+  .metrics-row {
+    display: grid; grid-template-columns: repeat(4, minmax(0,1fr));
+    border-top: 0.5px solid rgba(255,255,255,0.08);
+    border-bottom: 0.5px solid rgba(255,255,255,0.08);
+    margin-bottom: 28px;
+  }
+  .metric {
+    padding: 16px 20px 14px 0;
+    border-right: 0.5px solid rgba(255,255,255,0.08);
+  }
+  .metric:last-child { border-right: none; }
+  .metric-label { font-size: 8px; letter-spacing: 0.18em; color: rgba(255,255,255,0.25); margin-bottom: 8px; }
+  .metric-val { font-size: 22px; font-weight: 700; color: #fff; letter-spacing: -0.02em; }
+  .metric-val.green { color: #3ddc84; }
+  .metric-val.red { color: #ff4d4d; }
+  .metric-val.sm { font-size: 16px; }
+  .metric-sub { font-size: 8px; color: rgba(255,255,255,0.2); margin-top: 4px; letter-spacing: 0.06em; }
+
+  .body-grid {
+    display: grid;
+    grid-template-columns: 1fr 200px;
+    gap: 28px;
+  }
+
+  .chart-section-label {
+    font-size: 8px; letter-spacing: 0.2em; color: rgba(255,255,255,0.2);
+    margin-bottom: 10px;
+  }
+
+  .chart-wrap { position: relative; }
+
+  .right-col { display: flex; flex-direction: column; gap: 20px; }
+
+  .hex-wrap {
+    display: flex; align-items: center; justify-content: center;
+    height: 180px; position: relative;
+  }
+  .hex-svg { animation: spin 14s linear infinite; display: block; }
+  .hex-inner { animation: spin-rev 9s linear infinite; transform-origin: 70px 70px; }
+  @keyframes spin { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }
+  @keyframes spin-rev { from{transform:rotate(0deg)} to{transform:rotate(-360deg)} }
+
+  .hex-center-text {
+    position: absolute; text-align: center;
+    top: 50%; left: 50%; transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+  .hex-big { font-size: 16px; font-weight: 700; color: #3ddc84; white-space: nowrap; }
+  .hex-tiny { font-size: 7px; letter-spacing: 0.2em; color: rgba(255,255,255,0.25); margin-top: 3px; }
+
+  .section-divider {
+    border: none; border-top: 0.5px solid rgba(255,255,255,0.07);
+    margin: 0;
+  }
+
+  .rate-list { }
+  .rate-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 0;
+    border-bottom: 0.5px solid rgba(255,255,255,0.05);
+  }
+  .rate-item:last-child { border-bottom: none; }
+  .rate-sym { font-size: 9px; color: rgba(255,255,255,0.4); letter-spacing: 0.05em; }
+  .rate-val { font-size: 11px; font-weight: 700; }
+  .rate-val.g { color: #3ddc84; }
+  .rate-val.r { color: #ff4d4d; }
+  .rate-val.n { color: rgba(255,255,255,0.4); }
+
+  .countdown-block { text-align: center; padding: 8px 0 0; }
+  .cd-label { font-size: 8px; letter-spacing: 0.18em; color: rgba(255,255,255,0.18); margin-bottom: 5px; }
+  .cd-val { font-size: 17px; font-weight: 700; color: rgba(255,255,255,0.5); font-variant-numeric: tabular-nums; letter-spacing: 0.08em; }
+
+  .bottom-bar {
+    margin-top: 20px;
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 8px; letter-spacing: 0.12em; color: rgba(255,255,255,0.12);
+    border-top: 0.5px solid rgba(255,255,255,0.05); padding-top: 12px;
+  }
+
+  @media (max-width: 640px) {
+    .root { padding: 20px 16px; }
+    .body-grid { grid-template-columns: 1fr; }
+    .metrics-row { grid-template-columns: repeat(2,1fr); }
+    .metric:nth-child(2) { border-right: none; }
+    .hex-wrap { height: 140px; }
+  }
+</style>
+</head>
+<body>
+<div class="scanline"></div>
+<div class="root">
+  <div class="content">
+
+    <div class="top-bar">
+      <div class="brand-block">
+        <div class="brand-name">FUNDING RATE MONITOR</div>
+        <div class="brand-sub">PERPETUAL FUTURES · OKX / BINANCE / BYBIT</div>
+      </div>
+      <div class="top-right">
+        <div class="utc-clock" id="clock-utc8">UTC+8 --:--:--</div>
+        <div class="live-pill"><div class="live-dot"></div>LIVE</div>
+      </div>
+    </div>
+
+    <div class="metrics-row">
+      <div class="metric">
+        <div class="metric-label">AVG RATE 8H</div>
+        <div class="metric-val green" id="m-avg">--</div>
+        <div class="metric-sub">all tracked pairs</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">ANNUALIZED</div>
+        <div class="metric-val" id="m-ann">--</div>
+        <div class="metric-sub">longs pay shorts</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">SOL SIGNAL</div>
+        <div class="metric-val red sm" id="m-signal">OVERBOUGHT</div>
+        <div class="metric-sub">short bias · high funding</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">NEXT SETTLEMENT</div>
+        <div class="metric-val sm" id="m-settle" style="font-variant-numeric:tabular-nums">--:--:--</div>
+        <div class="metric-sub">8h interval</div>
+      </div>
+    </div>
+
+    <div class="body-grid">
+      <div>
+        <div class="chart-section-label">SOL/USDT FUNDING RATE · SIMULATED 24H HISTORY</div>
+        <div class="chart-wrap" style="height:200px">
+          <canvas id="lineChart"></canvas>
+        </div>
+        <div class="chart-section-label" style="margin-top:22px">CROSS-EXCHANGE COMPARISON · CURRENT RATE</div>
+        <div class="chart-wrap" style="height:120px">
+          <canvas id="barChart"></canvas>
+        </div>
+      </div>
+
+      <div class="right-col">
+        <div class="hex-wrap">
+          <svg class="hex-svg" width="160" height="160" viewBox="0 0 140 140" xmlns="http://www.w3.org/2000/svg">
+            <polygon points="70,6 130,41 130,99 70,134 10,99 10,41" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="0.7"/>
+            <polygon points="70,16 120,45 120,95 70,124 20,95 20,45" fill="none" stroke="rgba(61,220,132,0.2)" stroke-width="0.5"/>
+            <g class="hex-inner">
+              <polygon points="70,28 110,51 110,89 70,112 30,89 30,51" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="0.5"/>
+              <line x1="70" y1="6" x2="70" y2="134" stroke="rgba(255,255,255,0.04)" stroke-width="0.5"/>
+              <line x1="10" y1="41" x2="130" y2="99" stroke="rgba(255,255,255,0.04)" stroke-width="0.5"/>
+              <line x1="130" y1="41" x2="10" y2="99" stroke="rgba(255,255,255,0.04)" stroke-width="0.5"/>
+            </g>
+            <circle cx="70" cy="70" r="2" fill="#3ddc84" opacity="0.9"/>
+            <circle cx="70" cy="70" r="8" fill="none" stroke="rgba(61,220,132,0.35)" stroke-width="0.5">
+              <animate attributeName="r" values="8;18;8" dur="3s" repeatCount="indefinite"/>
+              <animate attributeName="opacity" values="0.35;0;0.35" dur="3s" repeatCount="indefinite"/>
+            </circle>
+          </svg>
+          <div class="hex-center-text">
+            <div class="hex-big" id="hex-rate">--</div>
+            <div class="hex-tiny">SOL 8H RATE</div>
+          </div>
+        </div>
+
+        <hr class="section-divider">
+
+        <div class="rate-list">
+          <div class="rate-item"><span class="rate-sym">SOL · OKX</span><span class="rate-val g" id="r-sol-okx">--</span></div>
+          <div class="rate-item"><span class="rate-sym">SOL · BINANCE</span><span class="rate-val g" id="r-sol-bn">--</span></div>
+          <div class="rate-item"><span class="rate-sym">SOL · BYBIT</span><span class="rate-val g" id="r-sol-bb">--</span></div>
+          <div class="rate-item"><span class="rate-sym">BTC · OKX</span><span class="rate-val g" id="r-btc">--</span></div>
+          <div class="rate-item"><span class="rate-sym">ETH · OKX</span><span class="rate-val g" id="r-eth">--</span></div>
+          <div class="rate-item"><span class="rate-sym">AVAX · OKX</span><span class="rate-val r" id="r-avax">--</span></div>
+        </div>
+
+        <hr class="section-divider">
+
+        <div class="countdown-block">
+          <div class="cd-label">NEXT SETTLEMENT IN</div>
+          <div class="cd-val" id="cd-val">--:--:--</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-bar">
+      <span>DEMO DATA · REPLACE WITH LIVE API FOR PRODUCTION</span>
+      <span>BUILT WITH FREQTRADE ALT-DATA PIPELINE</span>
+    </div>
+
+  </div>
+</div>
+
+<script>
+const BASE = {
+  sol_okx: 0.0312, sol_bn: 0.0298, sol_bb: 0.0320,
+  btc: 0.0102, eth: 0.0145, avax: -0.0234
+};
+
+function jit(v, s) { return v + (Math.random() - 0.5) * s; }
+function fmt(v) { return (v >= 0 ? '+' : '') + v.toFixed(4) + '%'; }
+function cls(v) { return v > 0.005 ? 'g' : v < -0.005 ? 'r' : 'n'; }
+function pad(n) { return String(n).padStart(2, '0'); }
+
+// --- Build 24h simulated history ---
+let histData = Array.from({length: 48}, (_, i) => {
+  return 0.008 + (i / 48) * 0.025 + Math.sin(i / 5) * 0.006 + Math.random() * 0.004;
+});
+
+// --- Line chart ---
+const lineCtx = document.getElementById('lineChart').getContext('2d');
+const lineChart = new Chart(lineCtx, {
+  type: 'line',
+  data: {
+    labels: Array.from({length: 48}, (_, i) => i % 8 === 0 ? `-${48 - i}h` : ''),
+    datasets: [{
+      data: histData,
+      borderColor: 'rgba(255,255,255,0.65)',
+      borderWidth: 0.9,
+      pointRadius: 0,
+      fill: { target: 'origin', above: 'rgba(255,255,255,0.03)' },
+      tension: 0.4
+    }]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    animation: false,
+    plugins: { legend: { display: false }, tooltip: {
+      backgroundColor: 'rgba(0,0,0,0.85)',
+      borderColor: 'rgba(255,255,255,0.1)',
+      borderWidth: 0.5,
+      titleColor: 'rgba(255,255,255,0.4)',
+      bodyColor: '#3ddc84',
+      titleFont: { family: 'Space Mono', size: 9 },
+      bodyFont: { family: 'Space Mono', size: 11 },
+      callbacks: { label: ctx => fmt(ctx.raw) }
+    }},
+    scales: {
+      x: { grid: { color: 'rgba(255,255,255,0.04)', lineWidth: 0.5 }, ticks: { color: 'rgba(255,255,255,0.2)', font: { size: 8, family: 'Space Mono' } } },
+      y: { grid: { color: 'rgba(255,255,255,0.04)', lineWidth: 0.5 }, ticks: { color: 'rgba(255,255,255,0.2)', font: { size: 8, family: 'Space Mono' }, callback: v => v.toFixed(3) + '%' } }
+    }
+  }
+});
+
+// --- Bar chart ---
+const barCtx = document.getElementById('barChart').getContext('2d');
+const barChart = new Chart(barCtx, {
+  type: 'bar',
+  data: {
+    labels: ['SOL', 'BTC', 'ETH', 'BNB', 'DOGE', 'AVAX'],
+    datasets: [{
+      data: [0.031, 0.010, 0.014, -0.009, 0.052, -0.023],
+      backgroundColor: ctx => ctx.raw >= 0 ? 'rgba(61,220,132,0.45)' : 'rgba(255,77,77,0.45)',
+      borderColor: ctx => ctx.raw >= 0 ? 'rgba(61,220,132,0.85)' : 'rgba(255,77,77,0.85)',
+      borderWidth: 0.8,
+      borderRadius: 1
+    }]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    animation: false,
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { grid: { display: false }, ticks: { color: 'rgba(255,255,255,0.25)', font: { size: 8, family: 'Space Mono' } } },
+      y: { grid: { color: 'rgba(255,255,255,0.04)', lineWidth: 0.5 }, ticks: { color: 'rgba(255,255,255,0.2)', font: { size: 8, family: 'Space Mono' }, callback: v => v.toFixed(2) + '%' } }
+    }
+  }
+});
+
+// --- Update live numbers ---
+function updateRates() {
+  const r = {
+    sol_okx: jit(BASE.sol_okx, 0.006),
+    sol_bn:  jit(BASE.sol_bn,  0.005),
+    sol_bb:  jit(BASE.sol_bb,  0.006),
+    btc:     jit(BASE.btc,     0.002),
+    eth:     jit(BASE.eth,     0.003),
+    avax:    jit(BASE.avax,    0.008)
+  };
+  const solAvg = (r.sol_okx + r.sol_bn + r.sol_bb) / 3;
+  const allAvg = (r.sol_okx + r.sol_bn + r.sol_bb + r.btc + r.eth + r.avax) / 6;
+
+  const set = (id, v) => {
+    const el = document.getElementById(id);
+    el.textContent = fmt(v);
+    el.className = 'rate-val ' + cls(v);
+  };
+  set('r-sol-okx', r.sol_okx);
+  set('r-sol-bn', r.sol_bn);
+  set('r-sol-bb', r.sol_bb);
+  set('r-btc', r.btc);
+  set('r-eth', r.eth);
+  set('r-avax', r.avax);
+
+  document.getElementById('hex-rate').textContent = fmt(solAvg);
+  const mAvg = document.getElementById('m-avg');
+  mAvg.textContent = fmt(allAvg);
+  mAvg.className = 'metric-val ' + (allAvg >= 0 ? 'green' : 'red');
+
+  const ann = (allAvg * 3 * 365).toFixed(1);
+  const mAnn = document.getElementById('m-ann');
+  mAnn.textContent = (allAvg >= 0 ? '+' : '') + ann + '%';
+  mAnn.className = 'metric-val ' + (allAvg >= 0 ? 'green' : 'red');
+
+  // push new point to line chart
+  histData.shift();
+  histData.push(solAvg);
+  lineChart.data.datasets[0].data = [...histData];
+  lineChart.update('none');
+
+  barChart.data.datasets[0].data = [solAvg, r.btc, r.eth, -0.009, 0.052, r.avax];
+  barChart.update('none');
+}
+
+// --- Clock & countdown ---
+function updateClock() {
+  const now = new Date();
+  const utc8 = new Date(now.getTime() + 8 * 3600000);
+  const ts = `${pad(utc8.getUTCHours())}:${pad(utc8.getUTCMinutes())}:${pad(utc8.getUTCSeconds())}`;
+  document.getElementById('clock-utc8').textContent = 'UTC+8 ' + ts;
+
+  const totalSecs = utc8.getUTCHours() * 3600 + utc8.getUTCMinutes() * 60 + utc8.getUTCSeconds();
+  const periodSecs = totalSecs % (8 * 3600);
+  const left = 8 * 3600 - periodSecs;
+  const cd = `${pad(Math.floor(left / 3600))}:${pad(Math.floor((left % 3600) / 60))}:${pad(left % 60)}`;
+  document.getElementById('cd-val').textContent = cd;
+  document.getElementById('m-settle').textContent = cd;
+}
+
+updateRates();
+updateClock();
+setInterval(updateRates, 4000);
+setInterval(updateClock, 1000);
+</script>
+</body>
+</html>
